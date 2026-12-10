@@ -6,12 +6,28 @@ export function GetDestinationImages(arg1) {
   return window['go']['main']['App']['GetDestinationImages'](arg1);
 }
 
+export function GetFieldMarks(arg1) {
+  return window['go']['main']['App']['GetFieldMarks'](arg1);
+}
+
+export function GetHumanComparisons(arg1, arg2) {
+  return window['go']['main']['App']['GetHumanComparisons'](arg1, arg2);
+}
+
 export function GetPhotoDataURL(arg1) {
   return window['go']['main']['App']['GetPhotoDataURL'](arg1);
 }
 
 export function GetRegionName(arg1) {
   return window['go']['main']['App']['GetRegionName'](arg1);
+}
+
+export function GetSpeciesComparison(arg1, arg2) {
+  return window['go']['main']['App']['GetSpeciesComparison'](arg1, arg2);
+}
+
+export function GetSpeciesHint(arg1, arg2) {
+  return window['go']['main']['App']['GetSpeciesHint'](arg1, arg2);
 }
 
 export function LoadQuizPhotos(arg1) {
@@ -24,4 +40,12 @@ export function OpenQuiz() {
 
 export function OpenRecentQuiz(arg1) {
   return window['go']['main']['App']['OpenRecentQuiz'](arg1);
+}
+
+export function SaveFieldMarks(arg1, arg2) {
+  return window['go']['main']['App']['SaveFieldMarks'](arg1, arg2);
+}
+
+export function SaveHumanComparison(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SaveHumanComparison'](arg1, arg2, arg3);
 }

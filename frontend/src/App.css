@@ -78,7 +78,7 @@ h1 { margin-bottom: 12px; color: #1d342c; font-family: Georgia, 'Times New Roman
 .species-link { text-align: right; }
 .species-link a { color: #28644e; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .species-link > span { color: #87968b; font-size: 8px; }
-.game-actions { display: flex; align-items: center; gap: 12px; }
+.game-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
 .score-tag { color: #557163; font-size: 10px; font-weight: 800; letter-spacing: 1px; white-space: nowrap; }
 .photo-size-control { display: flex; align-items: center; gap: 7px; color: #557163; font-size: 11px; white-space: nowrap; }
 .photo-size-control input { width: 100px; accent-color: #26634d; }
@@ -88,6 +88,8 @@ h1 { margin-bottom: 12px; color: #1d342c; font-family: Georgia, 'Times New Roman
 .game-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 18px; margin-top: 26px; }
 .game-card { min-width: 0; padding: 10px; border: 1px solid #cdd6cb; background: #fbfcf8; }
 .photo-frame { position: relative; display: grid; width: 100%; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; background: #e2e7df; }
+.photo-frame a { position: absolute; inset: 0; }
+.photo-frame a:focus-visible { outline: 3px solid #28644e; outline-offset: -3px; z-index: 1; }
 .photo-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .photo-placeholder { color: #758276; font-size: 13px; }
 .fit-toggle { display: block; margin: 8px 0 0 auto; min-height: 26px; padding: 0 8px; border: 1px solid #cbd5ca; border-radius: 2px; color: #315344; background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
@@ -108,6 +110,12 @@ h1 { margin-bottom: 12px; color: #1d342c; font-family: Georgia, 'Times New Roman
 .answer-feedback { min-height: 16px; font-size: 11px; font-weight: 700; }
 .answer-feedback.correct { color: #28644e; }
 .answer-feedback.incorrect { color: #a14d38; }
+.hint-area { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; color: #50665a; font-size: 12px; line-height: 1.5; }
+.field-marks { margin: 0; white-space: pre-wrap; }
+.comparison-form { display: flex; width: 100%; flex-direction: column; gap: 7px; }
+.comparison-form label { display: flex; flex-direction: column; align-items: stretch; }
+.comparison-form textarea { min-height: 80px; padding: 8px; border: 1px solid #bfcbbf; font: inherit; resize: vertical; }
+.comparison-form > div { display: flex; gap: 8px; }
 @media (max-width: 760px) {
     .topbar { padding: 0 20px; }
     .topbar-label { display: none; }
@@ -120,7 +128,7 @@ h1 { margin-bottom: 12px; color: #1d342c; font-family: Georgia, 'Times New Roman
     .species-details { grid-column: 2; grid-row: 2; }
     .species-link { grid-column: 3; grid-row: 1 / span 2; }
     .quiz-heading { align-items: flex-start; }
-    .game-actions { align-items: flex-start; flex-direction: column; }
+    .game-actions { align-items: flex-start; justify-content: flex-start; flex-direction: column; }
 }
 @media (max-width: 480px) {
     .summary-item { padding: 0 9px; }

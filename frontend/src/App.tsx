@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GetDestinationImages, GetPhotoDataURL, GetRegionName, LoadQuizPhotos, OpenQuiz, OpenRecentQuiz } from '../wailsjs/go/main/App';
+import { GetDestinationImages, GetFieldMarks, GetPhotoDataURL, GetRegionName, GetSpeciesHint, LoadQuizPhotos, OpenQuiz, OpenRecentQuiz, SaveFieldMarks } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
 import { BrowserOpenURL, EventsOn } from '../wailsjs/runtime/runtime';
 import grackleAvatar from './assets/images/grackle-avatar.jpg';
@@ -54,7 +54,14 @@ const recentQuizStorageKey = 'photo-id.recent-quizzes.v1';
 const tripsStorageKey = 'photo-id.trips.v1';
 const legacyTripStorageKey = 'photo-id.next-trip.v1';
 const photoCardWidthStorageKey = 'photo-id.photo-card-width.v1';
+const hintsEnabledStorageKey = 'photo-id.hints-enabled.v1';
+const humanHintsEnabledStorageKey = 'photo-id.human-hints-enabled.v1';
+const aiHintsEnabledStorageKey = 'photo-id.ai-hints-enabled.v1';
 const defaultPhotoCardWidth = 400;
+
+function speciesURL(speciesCode: string): string {
+    return `https://ebird.org/species/${speciesCode}`;
+}
 
 function readPhotoCardWidth(): number {
     try {
@@ -62,6 +69,14 @@ function readPhotoCardWidth(): number {
         return Number.isFinite(width) && width >= 300 && width <= 640 ? width : defaultPhotoCardWidth;
     } catch {
         return defaultPhotoCardWidth;
+    }
+}
+
+function readHintsEnabled(key: string): boolean {
+    try {
+        return (window.localStorage.getItem(key) ?? window.localStorage.getItem(hintsEnabledStorageKey)) !== 'false';
+    } catch {
+        return true;
     }
 }
 
@@ -126,11 +141,130 @@ function formatRecentDate(timestamp: number): string {
     return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(timestamp);
 }
 
+function FieldMarks({ species }: { species: Species }) {
+    const [marks, setMarks] = useState('');
+    const [draft, setDraft] = useState('');
+    const [editing, setEditing] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState('');
+    const [loadError, setLoadError] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [reload, setReload] = useState(0);
+    const active = useRef(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        active.current = true;
+        setLoading(true);
+        setLoadError('');
+        GetFieldMarks(species)
+            .then((saved) => {
+                if (cancelled) return;
+                setMarks(saved);
+                setLoading(false);
+            })
+            .catch((error_: unknown) => {
+                if (cancelled) return;
+                setLoadError(error_ instanceof Error ? error_.message : String(error_));
+                setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+            active.current = false;
+        };
+    }, [species, reload]);
+
+    async function saveMarks(event: React.FormEvent) {
+        event.preventDefault();
+        setSaving(true);
+        setSaveError('');
+        try {
+            await SaveFieldMarks(species, draft);
+            if (!active.current) return;
+            setMarks(draft.trim());
+            setEditing(false);
+        } catch (error_) {
+            if (active.current) setSaveError(error_ instanceof Error ? error_.message : String(error_));
+        } finally {
+            if (active.current) setSaving(false);
+        }
+    }
+
+    return (
+        <div className="hint-area">
+            {loading ? <span role="status">Loading field marks...</span> : loadError ? (
+                <>
+                    <span role="alert">{loadError}</span>
+                    <button type="button" className="secondary-button" onClick={() => setReload((current) => current + 1)}>Retry loading field marks</button>
+                </>
+            ) : (
+                <>
+                    {marks && <p className="field-marks"><strong>Field marks:</strong> {marks}</p>}
+                    {editing ? (
+                        <form className="comparison-form" onSubmit={saveMarks}>
+                            <label>
+                                Field marks for the bird in the photo (do not name it)
+                                <textarea value={draft} maxLength={2000} onChange={(event) => setDraft(event.target.value)} />
+                            </label>
+                            {saveError && <span role="alert">{saveError}</span>}
+                            <div>
+                                <button type="submit" className="secondary-button" disabled={saving}>{saving ? 'Saving...' : 'Save field marks'}</button>
+                                <button type="button" className="secondary-button" disabled={saving} onClick={() => { setSaveError(''); setEditing(false); }}>Cancel</button>
+                            </div>
+                        </form>
+                    ) : (
+                        <button type="button" className="secondary-button" onClick={() => { setDraft(marks); setSaveError(''); setEditing(true); }}>{marks ? 'Edit field marks' : 'Add field marks'}</button>
+                    )}
+                </>
+            )}
+        </div>
+    );
+}
+
+function AIHint({ correct, guessed }: { correct: Species; guessed: Species }) {
+    const [ai, setAI] = useState<main.SpeciesHint | null>(null);
+    const [error, setError] = useState('');
+    const [retry, setRetry] = useState(0);
+
+    useEffect(() => {
+        let cancelled = false;
+        setAI(null);
+        setError('');
+        GetSpeciesHint(correct, guessed)
+            .then((hint) => { if (!cancelled) setAI(hint); })
+            .catch((error_: unknown) => { if (!cancelled) setError(error_ instanceof Error ? error_.message : String(error_)); });
+        return () => { cancelled = true; };
+    }, [correct, guessed, retry]);
+
+    return (
+        <div className="hint-area">
+            {ai ? (
+                <>
+                    <span>AI-selected field mark (may be inaccurate or not distinguish the birds): &quot;{ai.text}&quot;</span>
+                    <span>
+                        Source: Wikipedia (CC BY-SA).{' '}
+                        <a href={ai.guessedSource} target="_blank" rel="noreferrer">Chosen bird</a>
+                        {' · '}
+                        <a href={ai.correctSource} target="_blank" rel="noreferrer">Bird in photo (reveals answer)</a>
+                    </span>
+                </>
+            ) : error ? (
+                <>
+                    <span role="alert">{error}</span>
+                    <button type="button" className="secondary-button" onClick={() => setRetry((current) => current + 1)}>Retry AI hint</button>
+                </>
+            ) : <span role="status">Finding an identification hint...</span>}
+        </div>
+    );
+}
+
 function App() {
     const [quiz, setQuiz] = useState<Quiz | null>(null);
     const [photoResult, setPhotoResult] = useState<PhotoResult | null>(null);
     const [imageIndexes, setImageIndexes] = useState<Record<string, number>>({});
     const [answers, setAnswers] = useState<Record<string, string>>({});
+    const [humanHintsEnabled, setHumanHintsEnabled] = useState(() => readHintsEnabled(humanHintsEnabledStorageKey));
+    const [aiHintsEnabled, setAIHintsEnabled] = useState(() => readHintsEnabled(aiHintsEnabledStorageKey));
     const [fitWindow, setFitWindow] = useState<Record<string, boolean>>({});
     const [photoCardWidth, setPhotoCardWidth] = useState(readPhotoCardWidth);
     const [error, setError] = useState('');
@@ -192,6 +326,15 @@ function App() {
             return;
         }
     }, [photoCardWidth]);
+
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(humanHintsEnabledStorageKey, String(humanHintsEnabled));
+            window.localStorage.setItem(aiHintsEnabledStorageKey, String(aiHintsEnabled));
+        } catch {
+            return;
+        }
+    }, [humanHintsEnabled, aiHintsEnabled]);
 
     useEffect(() => {
         try {
@@ -359,6 +502,11 @@ function App() {
 
     const tripDays = trip ? daysUntil(trip.date) : null;
 
+    function changeAnswer(species: Species, answer: string) {
+        const key = species.speciesCode || species.comName;
+        setAnswers((current) => ({ ...current, [key]: answer }));
+    }
+
     function endQuiz() {
         photoSearchRun.current += 1;
         setQuiz(null);
@@ -496,6 +644,20 @@ function App() {
                                     />
                                     <output htmlFor="photo-card-width">{photoCardWidth}px</output>
                                 </label>
+                                <button
+                                    className="secondary-button"
+                                    aria-pressed={humanHintsEnabled}
+                                    onClick={() => setHumanHintsEnabled((current) => !current)}
+                                >
+                                    Field marks: {humanHintsEnabled ? 'On' : 'Off'}
+                                </button>
+                                <button
+                                    className="secondary-button"
+                                    aria-pressed={aiHintsEnabled}
+                                    onClick={() => setAIHintsEnabled((current) => !current)}
+                                >
+                                    AI hints: {aiHintsEnabled ? 'On' : 'Off'}
+                                </button>
                                 <button className="secondary-button" onClick={() => setIsPlaying(false)}>Quiz details</button>
                             </div>
                         </section>
@@ -521,12 +683,19 @@ function App() {
                                 const isCorrect = answer === species.comName;
                                 const choices = shuffledChoices[speciesKey] ?? [];
                                 const isFitWindow = !!fitWindow[speciesKey];
+                                const guessed = quiz.species.find((choice) => choice.comName === answer);
 
                                 return (
                                     <article className={isFitWindow ? 'game-card game-card-fit-window' : 'game-card'} key={speciesKey}>
                                         <div className="photo-frame">
                                             {photoDataURL ? (
-                                                <img src={photoDataURL} alt="Bird to identify" />
+                                                species.speciesCode ? (
+                                                    <a href={speciesURL(species.speciesCode)} target="_blank" rel="noreferrer" aria-label="Open this bird's eBird species page">
+                                                        <img src={photoDataURL} alt="Bird to identify" />
+                                                    </a>
+                                                ) : (
+                                                    <img src={photoDataURL} alt="Bird to identify" />
+                                                )
                                             ) : images.length > 0 ? (
                                                 <div className="photo-placeholder">{imageURL && photoLoadErrors[imageURL] ? 'Photo unavailable' : 'Loading cached photo...'}</div>
                                             ) : (
@@ -557,7 +726,7 @@ function App() {
                                                 id={`answer-${index}`}
                                                 className={answer ? (isCorrect ? 'answer-correct' : 'answer-incorrect') : ''}
                                                 value={answer}
-                                                onChange={(event) => setAnswers((current) => ({ ...current, [speciesKey]: event.target.value }))}
+                                                onChange={(event) => changeAnswer(species, event.target.value)}
                                             >
                                                 <option value="">Choose a species</option>
                                                 {choices.map((choice) => (
@@ -565,6 +734,10 @@ function App() {
                                                 ))}
                                             </select>
                                             {answer && <span className={`answer-feedback ${isCorrect ? 'correct' : 'incorrect'}`}>{isCorrect ? 'Correct' : 'Not quite'}</span>}
+                                            {humanHintsEnabled && <FieldMarks species={species} />}
+                                            {aiHintsEnabled && guessed && !isCorrect && (
+                                                <AIHint key={guessed.speciesCode || guessed.comName} correct={species} guessed={guessed} />
+                                            )}
                                         </div>
                                     </article>
                                 );
@@ -619,7 +792,7 @@ function App() {
                                         </div>
                                         <div className="species-link">
                                             {species.speciesCode
-                                                ? <a href={`https://ebird.org/species/${species.speciesCode}`} target="_blank" rel="noreferrer">{species.speciesCode} · eBird</a>
+                                                ? <a href={speciesURL(species.speciesCode)} target="_blank" rel="noreferrer">{species.speciesCode} · eBird</a>
                                                 : <span>NO SPECIES CODE</span>}
                                         </div>
                                     </li>

@@ -4,12 +4,24 @@ import {main} from '../models';
 
 export function GetDestinationImages(arg1:string):Promise<Array<main.DestinationImage>>;
 
+export function GetFieldMarks(arg1:main.Species):Promise<string>;
+
+export function GetHumanComparisons(arg1:main.Species,arg2:Array<main.Species>):Promise<Array<string>>;
+
 export function GetPhotoDataURL(arg1:string):Promise<string>;
 
 export function GetRegionName(arg1:string):Promise<string>;
+
+export function GetSpeciesComparison(arg1:main.Species,arg2:main.Species):Promise<main.SpeciesComparison>;
+
+export function GetSpeciesHint(arg1:main.Species,arg2:main.Species):Promise<main.SpeciesHint>;
 
 export function LoadQuizPhotos(arg1:main.Quiz):Promise<main.PhotoResult>;
 
 export function OpenQuiz():Promise<main.Quiz>;
 
 export function OpenRecentQuiz(arg1:string):Promise<main.Quiz>;
+
+export function SaveFieldMarks(arg1:main.Species,arg2:string):Promise<void>;
+
+export function SaveHumanComparison(arg1:main.Species,arg2:main.Species,arg3:string):Promise<void>;
