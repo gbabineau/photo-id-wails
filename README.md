@@ -21,7 +21,7 @@ Click a quiz photo to open the species' eBird page, also linked from quiz detail
 
 ### Optional identification hints
 
-AI comparisons and personal field marks have separate **AI hints** and **Field marks** switches in the quiz. Field marks describe the bird in the photo, independent of the other dropdown choices, and appear before an answer is selected. Add or edit them whenever field marks are on. Avoid writing the bird's name or other clues that would reveal its identity.
+AI comparisons and personal field marks have separate **AI hints** and **Field marks** switches in the quiz. AI hints are off by default; the previous AI setting is reset to off once, and later choices are remembered. Field marks describe the bird in the photo, independent of the other dropdown choices, and appear before an answer is selected. Add or edit them whenever field marks are on. Avoid writing the bird's name or other clues that would reveal its identity.
 
 For AI hints after incorrect answers, install [Ollama](https://ollama.com/download), start it, and run `ollama pull llama3.2:3b` (about 2 GB). The app sends the two species names to Wikipedia to fetch reference descriptions, and sends those descriptions to the local Ollama server at `127.0.0.1:11434`. It does not send the photo. AI hints quote Wikipedia, with source links shown alongside them. The model may take time to load and may select an inaccurate or non-distinguishing field mark. The app filters known correct species names, but cannot guarantee that a hint will never indirectly reveal the answer. The source link for the bird in the photo reveals the answer if opened. An in-progress request may finish after AI hints are turned off.
 

@@ -56,7 +56,7 @@ const legacyTripStorageKey = 'photo-id.next-trip.v1';
 const photoCardWidthStorageKey = 'photo-id.photo-card-width.v1';
 const hintsEnabledStorageKey = 'photo-id.hints-enabled.v1';
 const humanHintsEnabledStorageKey = 'photo-id.human-hints-enabled.v1';
-const aiHintsEnabledStorageKey = 'photo-id.ai-hints-enabled.v1';
+const aiHintsEnabledStorageKey = 'photo-id.ai-hints-enabled.v2';
 const defaultPhotoCardWidth = 400;
 
 function speciesURL(speciesCode: string): string {
@@ -77,6 +77,14 @@ function readHintsEnabled(key: string): boolean {
         return (window.localStorage.getItem(key) ?? window.localStorage.getItem(hintsEnabledStorageKey)) !== 'false';
     } catch {
         return true;
+    }
+}
+
+function readAIHintsEnabled(): boolean {
+    try {
+        return window.localStorage.getItem(aiHintsEnabledStorageKey) === 'true';
+    } catch {
+        return false;
     }
 }
 
@@ -264,7 +272,7 @@ function App() {
     const [imageIndexes, setImageIndexes] = useState<Record<string, number>>({});
     const [answers, setAnswers] = useState<Record<string, string>>({});
     const [humanHintsEnabled, setHumanHintsEnabled] = useState(() => readHintsEnabled(humanHintsEnabledStorageKey));
-    const [aiHintsEnabled, setAIHintsEnabled] = useState(() => readHintsEnabled(aiHintsEnabledStorageKey));
+    const [aiHintsEnabled, setAIHintsEnabled] = useState(readAIHintsEnabled);
     const [fitWindow, setFitWindow] = useState<Record<string, boolean>>({});
     const [photoCardWidth, setPhotoCardWidth] = useState(readPhotoCardWidth);
     const [error, setError] = useState('');
