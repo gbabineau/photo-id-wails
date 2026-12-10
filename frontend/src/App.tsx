@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { GetDestinationImages, GetFieldMarks, GetPhotoDataURL, GetRegionName, GetSpeciesHint, LoadQuizPhotos, OpenQuiz, OpenRecentQuiz, SaveFieldMarks } from '../wailsjs/go/main/App';
+import { EnableCloseConfirmation, GetDestinationImages, GetFieldMarks, GetPhotoDataURL, GetRegionName, GetSpeciesHint, LoadQuizPhotos, OpenQuiz, OpenRecentQuiz, QuitApp, SaveFieldMarks } from '../wailsjs/go/main/App';
 import { main } from '../wailsjs/go/models';
 import { BrowserOpenURL, EventsOn } from '../wailsjs/runtime/runtime';
 import grackleAvatar from './assets/images/grackle-avatar.jpg';
@@ -14,6 +14,8 @@ type Species = {
     Habitat?: string;
     seenBefore?: boolean;
 };
+
+type FieldMarksDraft = { species: Species; text: string };
 
 type Quiz = {
     name: string;
@@ -149,10 +151,16 @@ function formatRecentDate(timestamp: number): string {
     return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(timestamp);
 }
 
-function FieldMarks({ species }: { species: Species }) {
+function FieldMarks({ species, savedDraft, closeProtectionReady, onDraftChange, onSavingChange }: {
+    species: Species;
+    savedDraft?: FieldMarksDraft;
+    closeProtectionReady: boolean;
+    onDraftChange: (species: Species, text: string | null) => void;
+    onSavingChange: (saving: boolean) => void;
+}) {
     const [marks, setMarks] = useState('');
-    const [draft, setDraft] = useState('');
-    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(savedDraft?.text ?? '');
+    const [editing, setEditing] = useState(!!savedDraft);
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState('');
     const [loadError, setLoadError] = useState('');
@@ -185,9 +193,11 @@ function FieldMarks({ species }: { species: Species }) {
     async function saveMarks(event: React.FormEvent) {
         event.preventDefault();
         setSaving(true);
+        onSavingChange(true);
         setSaveError('');
         try {
             await SaveFieldMarks(species, draft);
+            onDraftChange(species, null);
             if (!active.current) return;
             setMarks(draft.trim());
             setEditing(false);
@@ -195,6 +205,7 @@ function FieldMarks({ species }: { species: Species }) {
             if (active.current) setSaveError(error_ instanceof Error ? error_.message : String(error_));
         } finally {
             if (active.current) setSaving(false);
+            onSavingChange(false);
         }
     }
 
@@ -212,16 +223,23 @@ function FieldMarks({ species }: { species: Species }) {
                         <form className="comparison-form" onSubmit={saveMarks}>
                             <label>
                                 Field marks for the bird in the photo (do not name it)
-                                <textarea value={draft} maxLength={2000} onChange={(event) => setDraft(event.target.value)} />
+                                <textarea value={draft} maxLength={2000} disabled={saving} onChange={(event) => {
+                                    const text = event.target.value;
+                                    setDraft(text);
+                                    onDraftChange(species, text.trim() === marks ? null : text);
+                                }} />
                             </label>
                             {saveError && <span role="alert">{saveError}</span>}
                             <div>
                                 <button type="submit" className="secondary-button" disabled={saving}>{saving ? 'Saving...' : 'Save field marks'}</button>
-                                <button type="button" className="secondary-button" disabled={saving} onClick={() => { setSaveError(''); setEditing(false); }}>Cancel</button>
+                                <button type="button" className="secondary-button" disabled={saving} onClick={() => { onDraftChange(species, null); setSaveError(''); setEditing(false); }}>Cancel</button>
                             </div>
                         </form>
                     ) : (
-                        <button type="button" className="secondary-button" onClick={() => { setDraft(marks); setSaveError(''); setEditing(true); }}>{marks ? 'Edit field marks' : 'Add field marks'}</button>
+                        <>
+                            <button type="button" className="secondary-button" disabled={!closeProtectionReady} onClick={() => { setDraft(marks); setSaveError(''); setEditing(true); }}>{marks ? 'Edit field marks' : 'Add field marks'}</button>
+                            {!closeProtectionReady && <span role="status">Field-mark editing requires window-close protection.</span>}
+                        </>
                     )}
                 </>
             )}
@@ -271,6 +289,14 @@ function App() {
     const [photoResult, setPhotoResult] = useState<PhotoResult | null>(null);
     const [imageIndexes, setImageIndexes] = useState<Record<string, number>>({});
     const [answers, setAnswers] = useState<Record<string, string>>({});
+    const [fieldMarksDrafts, setFieldMarksDrafts] = useState<Record<string, FieldMarksDraft>>({});
+    const [fieldMarksSaving, setFieldMarksSaving] = useState(0);
+    const [fieldMarksRevision, setFieldMarksRevision] = useState(0);
+    const [exitSaving, setExitSaving] = useState(false);
+    const [exitError, setExitError] = useState('');
+    const [windowCloseRequested, setWindowCloseRequested] = useState(false);
+    const [closeProtectionReady, setCloseProtectionReady] = useState(false);
+    const exitDialog = useRef<HTMLDialogElement>(null);
     const [humanHintsEnabled, setHumanHintsEnabled] = useState(() => readHintsEnabled(humanHintsEnabledStorageKey));
     const [aiHintsEnabled, setAIHintsEnabled] = useState(readAIHintsEnabled);
     const [fitWindow, setFitWindow] = useState<Record<string, boolean>>({});
@@ -386,6 +412,31 @@ function App() {
         const position = progress.current > 0 ? `${progress.current}/${progress.total} ${progress.species}` : '';
         setPhotoProgress([position, progress.stage].filter(Boolean).join(' · '));
     }), []);
+
+    useEffect(() => {
+        let cancelled = false;
+        const unsubscribe = EventsOn('window-close-requested', () => setWindowCloseRequested(true));
+        EnableCloseConfirmation()
+            .then(() => { if (!cancelled) setCloseProtectionReady(true); })
+            .catch((error_: unknown) => {
+                if (!cancelled) setError(`Could not enable window-close protection: ${error_ instanceof Error ? error_.message : String(error_)}`);
+            });
+        return () => { cancelled = true; unsubscribe(); };
+    }, []);
+
+    useEffect(() => {
+        if (!windowCloseRequested || fieldMarksSaving > 0 || exitSaving) return;
+        if (Object.keys(fieldMarksDrafts).length > 0) {
+            if (!exitDialog.current?.open) {
+                setExitError('');
+                exitDialog.current?.showModal();
+            }
+            return;
+        }
+        exitDialog.current?.close();
+        setWindowCloseRequested(false);
+        QuitApp().catch((error_: unknown) => setError(`Could not close the app: ${error_ instanceof Error ? error_.message : String(error_)}`));
+    }, [windowCloseRequested, fieldMarksDrafts, fieldMarksSaving, exitSaving]);
 
     useEffect(() => {
         try {
@@ -515,8 +566,19 @@ function App() {
         setAnswers((current) => ({ ...current, [key]: answer }));
     }
 
-    function endQuiz() {
+    function updateFieldMarksDraft(species: Species, text: string | null) {
+        const key = species.speciesCode || species.comName;
+        setFieldMarksDrafts((current) => {
+            const next = { ...current };
+            if (text === null) delete next[key];
+            else next[key] = { species, text };
+            return next;
+        });
+    }
+
+    function finishQuiz() {
         photoSearchRun.current += 1;
+        setFieldMarksDrafts({});
         setQuiz(null);
         setPhotoResult(null);
         setImageIndexes({});
@@ -525,6 +587,35 @@ function App() {
         setIsPlaying(false);
         setIsFindingPhotos(false);
         setPhotoProgress('');
+    }
+
+    function endQuiz() {
+        if (Object.keys(fieldMarksDrafts).length === 0) {
+            finishQuiz();
+            return;
+        }
+        setExitError('');
+        exitDialog.current?.showModal();
+    }
+
+    async function saveDraftsAndEndQuiz() {
+        setExitSaving(true);
+        setExitError('');
+        let savedAny = false;
+        try {
+            for (const draft of Object.values(fieldMarksDrafts)) {
+                await SaveFieldMarks(draft.species, draft.text);
+                updateFieldMarksDraft(draft.species, null);
+                savedAny = true;
+            }
+            exitDialog.current?.close();
+            finishQuiz();
+        } catch (error_) {
+            if (savedAny) setFieldMarksRevision((current) => current + 1);
+            setExitError(error_ instanceof Error ? error_.message : String(error_));
+        } finally {
+            setExitSaving(false);
+        }
     }
 
     const period = quiz
@@ -544,7 +635,7 @@ function App() {
                     <span className="brand-name">PHOTO ID</span>
                 </div>
                 <span className="topbar-label">FIELD QUIZ</span>
-                {quiz && <button className="open-button" onClick={endQuiz}>End Quiz</button>}
+                {quiz && <button className="open-button" disabled={fieldMarksSaving > 0} onClick={endQuiz}>End Quiz</button>}
             </header>
 
             <main className={quiz && isPlaying && photoResult ? 'main-content main-content-wide' : 'main-content'}>
@@ -655,6 +746,7 @@ function App() {
                                 <button
                                     className="secondary-button"
                                     aria-pressed={humanHintsEnabled}
+                                    disabled={fieldMarksSaving > 0}
                                     onClick={() => setHumanHintsEnabled((current) => !current)}
                                 >
                                     Field marks: {humanHintsEnabled ? 'On' : 'Off'}
@@ -666,7 +758,7 @@ function App() {
                                 >
                                     AI hints: {aiHintsEnabled ? 'On' : 'Off'}
                                 </button>
-                                <button className="secondary-button" onClick={() => setIsPlaying(false)}>Quiz details</button>
+                                <button className="secondary-button" disabled={fieldMarksSaving > 0} onClick={() => setIsPlaying(false)}>Quiz details</button>
                             </div>
                         </section>
                         {quiz.notes && <p className="quiz-notes game-notes">{quiz.notes}</p>}
@@ -742,7 +834,16 @@ function App() {
                                                 ))}
                                             </select>
                                             {answer && <span className={`answer-feedback ${isCorrect ? 'correct' : 'incorrect'}`}>{isCorrect ? 'Correct' : 'Not quite'}</span>}
-                                            {humanHintsEnabled && <FieldMarks species={species} />}
+                                            {humanHintsEnabled && (
+                                                <FieldMarks
+                                                    key={`${speciesKey}-${fieldMarksRevision}`}
+                                                    species={species}
+                                                    savedDraft={fieldMarksDrafts[speciesKey]}
+                                                    closeProtectionReady={closeProtectionReady}
+                                                    onDraftChange={updateFieldMarksDraft}
+                                                    onSavingChange={(saving) => setFieldMarksSaving((current) => current + (saving ? 1 : -1))}
+                                                />
+                                            )}
                                             {aiHintsEnabled && guessed && !isCorrect && (
                                                 <AIHint key={guessed.speciesCode || guessed.comName} correct={species} guessed={guessed} />
                                             )}
@@ -810,6 +911,16 @@ function App() {
                     </>
                 )}
             </main>
+            <dialog ref={exitDialog} className="trip-dialog" aria-labelledby="exit-dialog-title" onCancel={(event) => { if (exitSaving) event.preventDefault(); else setWindowCloseRequested(false); }}>
+                <h2 id="exit-dialog-title">Unsaved field marks</h2>
+                <p>Save your changes before {windowCloseRequested ? 'closing the app' : 'ending the quiz'}?</p>
+                {exitError && <p className="error-message" role="alert">Could not save field marks: {exitError}</p>}
+                <div className="trip-dialog-actions">
+                    <button type="button" className="primary-button" disabled={exitSaving} onClick={saveDraftsAndEndQuiz}>{exitSaving ? 'Saving...' : windowCloseRequested ? 'Save and close' : 'Save and end'}</button>
+                    <button type="button" className="secondary-button" disabled={exitSaving} onClick={() => { exitDialog.current?.close(); finishQuiz(); }}>{windowCloseRequested ? 'Close without saving' : 'End without saving'}</button>
+                    <button type="button" className="secondary-button" disabled={exitSaving} onClick={() => { setWindowCloseRequested(false); exitDialog.current?.close(); }}>Cancel</button>
+                </div>
+            </dialog>
             <dialog ref={tripDialog} className="trip-dialog" aria-labelledby="trip-dialog-title">
                 <form onSubmit={saveTrip}>
                     <h2 id="trip-dialog-title">Trips</h2>

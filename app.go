@@ -7,13 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 type App struct {
-	ctx      context.Context
-	haveList map[string]struct{}
+	ctx               context.Context
+	haveList          map[string]struct{}
+	closeHandlerReady atomic.Bool
+	allowClose        atomic.Bool
 }
 
 type Quiz struct {
@@ -45,6 +48,29 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.haveList = loadHaveListFromCache()
+}
+
+func (a *App) beforeClose(ctx context.Context) bool {
+	return a.preventClose(func() {
+		wailsruntime.EventsEmit(ctx, "window-close-requested")
+	})
+}
+
+func (a *App) preventClose(notify func()) bool {
+	if !a.closeHandlerReady.Load() || a.allowClose.Load() {
+		return false
+	}
+	notify()
+	return true
+}
+
+func (a *App) EnableCloseConfirmation() {
+	a.closeHandlerReady.Store(true)
+}
+
+func (a *App) QuitApp() {
+	a.allowClose.Store(true)
+	wailsruntime.Quit(a.ctx)
 }
 
 func (a *App) OpenQuiz() (*Quiz, error) {
